@@ -108,6 +108,14 @@ def no_real_sleep(monkeypatch):
     monkeypatch.setattr(asyncio, "sleep", AsyncMock())
 
 
+@pytest.fixture(autouse=True)
+def silence_llm_service_logger(monkeypatch):
+    """Silence the LLM service's loguru logger so the retry tracebacks
+    don't flood the test output. The logger is expected in production;
+    the tests only care about behavior."""
+    monkeypatch.setattr("services.llm_service.logger", MagicMock())
+
+
 # --------------------------------------------------------------------------- #
 # get_client / close
 # --------------------------------------------------------------------------- #

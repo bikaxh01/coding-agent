@@ -18,7 +18,6 @@ class LLMClient:
         self.api_key = os.getenv("LLM_API_KEY")
         self._max_retires = 3
         self._model = "deepseek-ai/DeepSeek-V4.1-Flash-1017-fast"
-        
 
     def get_client(self) -> AsyncOpenAI:
         if self._client is None:
@@ -74,9 +73,7 @@ class LLMClient:
                     await asyncio.sleep(wait_time)
                 else:
                     logger.exception("Rate limit max retries reached")
-                    yield StreamEvent(
-                        type=EventType.ERROR, error=f"Rate limit max-retie reached {e}"
-                    )
+                    yield StreamEvent.error(err_msg=f"Rate limit max-retie reached {e}")
                     break
             except APIConnectionError as e:
                 if attempt < self._max_retires:
@@ -90,9 +87,8 @@ class LLMClient:
                     await asyncio.sleep(wait_time)
                 else:
                     logger.exception("API connection error max retries reached")
-                    yield StreamEvent(
-                        type=EventType.ERROR,
-                        error=f"Api Connection error max-retie reached {e}",
+                    yield StreamEvent.error(
+                        err_msg=f"Api Connection error max-retie reached {e}",
                     )
                     break
             except APIError as e:
@@ -107,9 +103,8 @@ class LLMClient:
                     await asyncio.sleep(wait_time)
                 else:
                     logger.exception("API error max retries reached")
-                    yield StreamEvent(
-                        type=EventType.ERROR,
-                        error=f"Api error max-retie reached {e}",
+                    yield StreamEvent.error(
+                        err_msg=f"Api error max-retie reached {e}",
                     )
                     break
 

@@ -27,6 +27,10 @@ class StreamEvent:
     usages: TokenUsages | None = None
     finish_reason: str | None = None
 
+    @classmethod
+    def error(cls, err_msg) -> StreamEvent:
+        return StreamEvent(type=EventType.ERROR, error=err_msg)
+
 
 @dataclass
 class TokenUsages:
