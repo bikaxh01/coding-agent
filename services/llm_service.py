@@ -1,4 +1,5 @@
 import asyncio
+from services.logger_service import logger
 
 from openai import APIConnectionError, APIError, AsyncOpenAI, RateLimitError
 from dotenv import load_dotenv
@@ -16,7 +17,8 @@ class LLMClient:
         self.base_url = os.getenv("LLM_BASE_URL")
         self.api_key = os.getenv("LLM_API_KEY")
         self._max_retires = 3
-        self._model = "deepseek-ai/DeepSeek-V4.1-Flash-1017-fast"
+        # self._model = "deepseek-ai/DeepSeek-V4.1-Flash-1017-fast"
+        self._model = "thinkingmachines/Inkling-2-Small"
 
     def get_client(self) -> AsyncOpenAI:
         if self._client is None:
@@ -37,6 +39,7 @@ class LLMClient:
     ) -> AsyncGenerator:
 
         for attempt in range(self._max_retires + 1):
+            logger.debug("Attempt count {}", attempt)
             try:
                 client = self.get_client()
                 kwargs = {
@@ -62,8 +65,15 @@ class LLMClient:
 
                 if attempt < self._max_retires:
                     wait_time = 2**attempt
+                    logger.opt(exception=True).warning(
+                        "Rate limit hit (attempt {}/{}), retrying in {}s",
+                        attempt + 1,
+                        self._max_retires + 1,
+                        wait_time,
+                    )
                     await asyncio.sleep(wait_time)
                 else:
+                    logger.exception("Rate limit max retries reached")
                     yield StreamEvent(
                         type=EventType.ERROR, error=f"Rate limit max-retie reached {e}"
                     )
@@ -71,8 +81,15 @@ class LLMClient:
             except APIConnectionError as e:
                 if attempt < self._max_retires:
                     wait_time = 2**attempt
+                    logger.opt(exception=True).warning(
+                        "API connection error (attempt {}/{}), retrying in {}s",
+                        attempt + 1,
+                        self._max_retires + 1,
+                        wait_time,
+                    )
                     await asyncio.sleep(wait_time)
                 else:
+                    logger.exception("API connection error max retries reached")
                     yield StreamEvent(
                         type=EventType.ERROR,
                         error=f"Api Connection error max-retie reached {e}",
@@ -81,14 +98,20 @@ class LLMClient:
             except APIError as e:
                 if attempt < self._max_retires:
                     wait_time = 2**attempt
+                    logger.opt(exception=True).warning(
+                        "API error (attempt {}/{}), retrying in {}s",
+                        attempt + 1,
+                        self._max_retires + 1,
+                        wait_time,
+                    )
                     await asyncio.sleep(wait_time)
                 else:
+                    logger.exception("API error max retries reached")
                     yield StreamEvent(
                         type=EventType.ERROR,
                         error=f"Api error max-retie reached {e}",
                     )
                     break
-               
 
     async def _stream_response(
         self, client: AsyncOpenAI, kwargs

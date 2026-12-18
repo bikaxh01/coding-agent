@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
-import logging
-
-logger = logging.getLogger(__name__)
+from services.logger_service import logger
 
 
 def pytest_runtest_logreport(report):
     if report.when == "call":
         name = report.nodeid
         if report.passed:
-            logger.info("PASSED %s", name)
+            logger.info("PASSED {}", name)
         elif report.failed:
-            logger.error("FAILED %s", name)
+            logger.error("FAILED {}", name)
         elif report.skipped:
-            logger.warning("SKIPPED %s", name)
+            logger.warning("SKIPPED {}", name)
