@@ -2,35 +2,43 @@ import asyncio
 
 import click
 
-from services.llm_service import LLMClient
+from agent.agent import Agent
+from agent.events import AgentEventTypes
 from services.logger_service import logger
 
 
-async def _ask(prompt: str) -> None:
-    llm_client = LLMClient()
+class CLI:
 
-    messages = [
-        {"role": "system", "content": "Act as coding agent"},
-        {"role": "user", "content": prompt},
-    ]
-    async for res in llm_client.chat_completion(messages=messages, stream=True):
-        if res.text_delta:
-            click.echo(str(res.text_delta), nl=False)
-        if res.usages:
-            logger.info("")
-            logger.info("Token usages: {}", res.usages)
-        if res.finish_reason:
-            logger.info("Finish reason: {}", res.finish_reason)
-        if res.error:
-            logger.error("{}", res.error)
+    def __init__(self):
 
-    await llm_client.close()
+        self._agent: Agent | None = None
+
+    async def run_singe(self, prompt):
+        async with Agent() as agent:
+            self._agent = agent
+            await self._process_message(prompt)
+
+    async def _process_message(self, prompt: str = ""):
+
+        async for res in self._agent.run(prompt=prompt):
+            if res.type is AgentEventTypes.TEXT_DELTA:
+                click.echo(res.data.get("content") or "", nl=False)
+            elif res.type is AgentEventTypes.AGENT_END:
+                if res.data.get("usages"):
+                    logger.info("")
+                    logger.info("Token usages: {}", res.data["usages"])
+                finish_reason = (res.data.get("response") or {}).get("finish_reason")
+                if finish_reason:
+                    logger.info("Finish reason: {}", finish_reason)
+            elif res.type is AgentEventTypes.AGENT_ERROR:
+                logger.error("{}", res.data.get("error"))
 
 
 @click.command()
 @click.option("--prompt", prompt="How may I help you today")
 def main(prompt):
-    asyncio.run(_ask(prompt))
+    cli = CLI()
+    asyncio.run(cli.run_singe(prompt))
 
 
 if __name__ == "__main__":

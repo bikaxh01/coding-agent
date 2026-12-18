@@ -14,7 +14,7 @@ import pytest
 from openai import APIConnectionError, APIError, RateLimitError
 
 from services.llm_service import LLMClient
-from services.response import EventType, StreamEvent, TextDelta, TokenUsages
+from services.response import StreamEventType, StreamEvent, TextDelta, TokenUsages
 
 
 # --------------------------------------------------------------------------- #
@@ -166,7 +166,7 @@ async def test_chat_completion_non_stream_success(client):
     assert len(events) == 1
     event = events[0]
     assert isinstance(event, StreamEvent)
-    assert event.type is EventType.MESSAGE_COMPLETED
+    assert event.type is StreamEventType.MESSAGE_COMPLETED
     assert isinstance(event.text_delta, TextDelta)
     assert event.text_delta.content == "hello world"
     assert event.finish_reason == "stop"
@@ -185,7 +185,7 @@ async def test_chat_completion_non_stream_empty_content(client):
 
     assert len(events) == 1
     event = events[0]
-    assert event.type is EventType.MESSAGE_COMPLETED
+    assert event.type is StreamEventType.MESSAGE_COMPLETED
     assert event.text_delta is None
 
 
@@ -210,11 +210,11 @@ async def test_chat_completion_stream_success(client):
 
     deltas = [
         e for e in events
-        if e.type is EventType.TEXT_DELTA and e.text_delta is not None
+        if e.type is StreamEventType.TEXT_DELTA and e.text_delta is not None
     ]
     assert [d.text_delta.content for d in deltas] == ["Hello ", "world"]
 
-    completed = [e for e in events if e.type is EventType.MESSAGE_COMPLETED]
+    completed = [e for e in events if e.type is StreamEventType.MESSAGE_COMPLETED]
     assert len(completed) == 1
     assert completed[0].finish_reason == "stop"
 
@@ -258,7 +258,7 @@ async def test_rate_limit_error_retries_then_succeeds(client):
 
     assert call_count["n"] == 3
     assert len(events) == 1
-    assert events[0].type is EventType.MESSAGE_COMPLETED
+    assert events[0].type is StreamEventType.MESSAGE_COMPLETED
     assert events[0].text_delta.content == "recovered"
 
 
@@ -283,7 +283,7 @@ async def test_rate_limit_error_exhausts_retries(client):
     assert call_count["n"] == 4
     assert len(events) == 1
     event = events[0]
-    assert event.type is EventType.ERROR
+    assert event.type is StreamEventType.ERROR
     assert "Rate limit max-retie reached" in event.error
 
 
@@ -306,7 +306,7 @@ async def test_api_connection_error_exhausts_retries(client):
     assert call_count["n"] == 4
     assert len(events) == 1
     event = events[0]
-    assert event.type is EventType.ERROR
+    assert event.type is StreamEventType.ERROR
     assert "Api Connection error max-retie reached" in event.error
 
 
@@ -329,7 +329,7 @@ async def test_api_error_exhausts_retries(client):
     assert call_count["n"] == 4
     assert len(events) == 1
     event = events[0]
-    assert event.type is EventType.ERROR
+    assert event.type is StreamEventType.ERROR
     assert "Api error max-retie reached" in event.error
 
 
@@ -380,11 +380,11 @@ async def test_retries_recover_after_transient_failures(
     assert [c.args for c in sleep_mock.await_args_list] == [(2**i,) for i in range(failures)]
 
     # no error event should be yielded
-    error_events = [e for e in events if e.type is EventType.ERROR]
+    error_events = [e for e in events if e.type is StreamEventType.ERROR]
     assert error_events == []
 
     # the final success event carries the response content
-    completed = [e for e in events if e.type is EventType.MESSAGE_COMPLETED]
+    completed = [e for e in events if e.type is StreamEventType.MESSAGE_COMPLETED]
     assert len(completed) == 1
     assert completed[0].text_delta.content == "recovered"
 
@@ -420,16 +420,16 @@ async def test_stream_retries_recover_after_transient_failures(
     assert call_count["n"] == 3
     assert sleep_mock.await_count == 2
 
-    error_events = [e for e in events if e.type is EventType.ERROR]
+    error_events = [e for e in events if e.type is StreamEventType.ERROR]
     assert error_events == []
 
     deltas = [
         e for e in events
-        if e.type is EventType.TEXT_DELTA and e.text_delta is not None
+        if e.type is StreamEventType.TEXT_DELTA and e.text_delta is not None
     ]
     assert [d.text_delta.content for d in deltas] == ["Hello ", "stream"]
 
-    completed = [e for e in events if e.type is EventType.MESSAGE_COMPLETED]
+    completed = [e for e in events if e.type is StreamEventType.MESSAGE_COMPLETED]
     assert len(completed) == 1
     assert completed[0].finish_reason == "stop"
 
@@ -455,7 +455,7 @@ async def test_chat_completion_forwards_model_and_messages(client):
             [{"role": "user", "content": "hello"}], stream=False
         )]
     assert len(events) == 1
-    assert events[0].type is EventType.MESSAGE_COMPLETED
+    assert events[0].type is StreamEventType.MESSAGE_COMPLETED
 
     assert captured["model"] == client._model
     assert captured["stream"] is False

@@ -4,7 +4,7 @@ from services.logger_service import logger
 from openai import APIConnectionError, APIError, AsyncOpenAI, RateLimitError
 from dotenv import load_dotenv
 from collections.abc import AsyncGenerator
-from services.response import TextDelta, StreamEvent, EventType, TokenUsages
+from services.response import TextDelta, StreamEvent, StreamEventType, TokenUsages
 import os
 
 load_dotenv()
@@ -35,7 +35,7 @@ class LLMClient:
 
     async def chat_completion(
         self, messages: list[dict], stream: bool = False
-    ) -> AsyncGenerator:
+    ) -> AsyncGenerator[StreamEvent]:
 
         for attempt in range(self._max_retires + 1):
             logger.debug("Attempt count {}", attempt)
@@ -49,6 +49,7 @@ class LLMClient:
                 }
 
                 if stream:
+                    kwargs["stream_options"] = {"include_usage": True}
                     async for event in self._stream_response(
                         client=client, kwargs=kwargs
                     ):
@@ -73,7 +74,7 @@ class LLMClient:
                     await asyncio.sleep(wait_time)
                 else:
                     logger.exception("Rate limit max retries reached")
-                    yield StreamEvent.error(err_msg=f"Rate limit max-retie reached {e}")
+                    yield StreamEvent.make_error(err_msg=f"Rate limit max-retie reached {e}")
                     break
             except APIConnectionError as e:
                 if attempt < self._max_retires:
@@ -87,7 +88,7 @@ class LLMClient:
                     await asyncio.sleep(wait_time)
                 else:
                     logger.exception("API connection error max retries reached")
-                    yield StreamEvent.error(
+                    yield StreamEvent.make_error(
                         err_msg=f"Api Connection error max-retie reached {e}",
                     )
                     break
@@ -103,7 +104,7 @@ class LLMClient:
                     await asyncio.sleep(wait_time)
                 else:
                     logger.exception("API error max retries reached")
-                    yield StreamEvent.error(
+                    yield StreamEvent.make_error(
                         err_msg=f"Api error max-retie reached {e}",
                     )
                     break
@@ -116,9 +117,10 @@ class LLMClient:
         usages = None
 
         async for chunk in stream:
-            choice = chunk.choices[0]
-            content = choice.delta.content
-            finish_reason = choice.finish_reason
+            choice = chunk.choices[0] if chunk.choices else None
+            content = choice.delta.content if choice else None
+            if choice and choice.finish_reason:
+                finish_reason = choice.finish_reason
 
             if chunk.usage:
                 usage = chunk.usage
@@ -137,10 +139,10 @@ class LLMClient:
 
             if content:
                 delta_content = TextDelta(content=content)
-                yield StreamEvent(EventType.TEXT_DELTA, text_delta=delta_content)
+                yield StreamEvent(StreamEventType.TEXT_DELTA, text_delta=delta_content)
 
         yield StreamEvent(
-            type=EventType.MESSAGE_COMPLETED,
+            type=StreamEventType.MESSAGE_COMPLETED,
             usages=usages,
             finish_reason=finish_reason,
         )
@@ -170,7 +172,7 @@ class LLMClient:
             )
 
         return StreamEvent(
-            type=EventType.MESSAGE_COMPLETED,
+            type=StreamEventType.MESSAGE_COMPLETED,
             text_delta=text_delta,
             usages=token_usages,
             finish_reason=choice.finish_reason,
