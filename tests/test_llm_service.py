@@ -158,7 +158,7 @@ async def test_chat_completion_non_stream_success(client):
     assert len(events) == 1
     event = events[0]
     assert isinstance(event, StreamEvent)
-    assert event.type == EventType.MESSAGE_COMPLETED
+    assert event.type is EventType.MESSAGE_COMPLETED
     assert isinstance(event.text_delta, TextDelta)
     assert event.text_delta.content == "hello world"
     assert event.finish_reason == "stop"
@@ -177,7 +177,7 @@ async def test_chat_completion_non_stream_empty_content(client):
 
     assert len(events) == 1
     event = events[0]
-    assert event.type == EventType.MESSAGE_COMPLETED
+    assert event.type is EventType.MESSAGE_COMPLETED
     assert event.text_delta is None
 
 
@@ -202,11 +202,11 @@ async def test_chat_completion_stream_success(client):
 
     deltas = [
         e for e in events
-        if e.type == EventType.TEXT_DELTA and e.text_delta is not None
+        if e.type is EventType.TEXT_DELTA and e.text_delta is not None
     ]
     assert [d.text_delta.content for d in deltas] == ["Hello ", "world"]
 
-    completed = [e for e in events if e.type == EventType.MESSAGE_COMPLETED]
+    completed = [e for e in events if e.type is EventType.MESSAGE_COMPLETED]
     assert len(completed) == 1
     assert completed[0].finish_reason == "stop"
 
@@ -250,7 +250,7 @@ async def test_rate_limit_error_retries_then_succeeds(client):
 
     assert call_count["n"] == 3
     assert len(events) == 1
-    assert events[0].type == EventType.MESSAGE_COMPLETED
+    assert events[0].type is EventType.MESSAGE_COMPLETED
     assert events[0].text_delta.content == "recovered"
 
 
@@ -275,7 +275,7 @@ async def test_rate_limit_error_exhausts_retries(client):
     assert call_count["n"] == 4
     assert len(events) == 1
     event = events[0]
-    assert event.type == EventType.ERROR
+    assert event.type is EventType.ERROR
     assert "Rate limit max-retie reached" in event.error
 
 
@@ -298,7 +298,7 @@ async def test_api_connection_error_exhausts_retries(client):
     assert call_count["n"] == 4
     assert len(events) == 1
     event = events[0]
-    assert event.type == EventType.ERROR
+    assert event.type is EventType.ERROR
     assert "Api Connection error max-retie reached" in event.error
 
 
@@ -321,8 +321,109 @@ async def test_api_error_exhausts_retries(client):
     assert call_count["n"] == 4
     assert len(events) == 1
     event = events[0]
-    assert event.type == EventType.ERROR
+    assert event.type is EventType.ERROR
     assert "Api error max-retie reached" in event.error
+
+
+# --------------------------------------------------------------------------- #
+# Retry then success (transient errors)
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error_factory",
+    [_rate_limit_error, _connection_error, _api_error],
+    ids=["rate_limit", "connection_error", "api_error"],
+)
+@pytest.mark.parametrize("failures", [1, 2])
+async def test_retries_recover_after_transient_failures(
+    client,
+    monkeypatch,
+    error_factory,
+    failures: int,
+):
+    """When the API fails N times then succeeds, the client retries and
+    eventually returns a success response without emitting error events."""
+    sleep_mock = AsyncMock()
+    monkeypatch.setattr(asyncio, "sleep", sleep_mock)
+
+    response = _make_message("recovered")
+    call_count = {"n": 0}
+
+    async def _create(**kwargs):
+        call_count["n"] += 1
+        if call_count["n"] <= failures:
+            raise error_factory()
+        return response
+
+    mock_client = _make_openai_client(non_stream_response=response)
+    mock_client.chat.completions.create = AsyncMock(side_effect=_create)
+
+    with patch("services.llm_service.AsyncOpenAI", return_value=mock_client):
+        events = [e async for e in client.chat_completion(
+            [{"role": "user", "content": "hi"}], stream=False
+        )]
+
+    # initial attempt + N retries = N + 1 calls to the API
+    assert call_count["n"] == failures + 1
+    # exponential back-off sleeps: 1s, 2s for failures 1, 2
+    assert sleep_mock.await_count == failures
+    assert [c.args for c in sleep_mock.await_args_list] == [(2**i,) for i in range(failures)]
+
+    # no error event should be yielded
+    error_events = [e for e in events if e.type is EventType.ERROR]
+    assert error_events == []
+
+    # the final success event carries the response content
+    completed = [e for e in events if e.type is EventType.MESSAGE_COMPLETED]
+    assert len(completed) == 1
+    assert completed[0].text_delta.content == "recovered"
+
+
+@pytest.mark.asyncio
+async def test_stream_retries_recover_after_transient_failures(
+    client,
+    monkeypatch,
+):
+    """Streaming also retries the create() call and recovers on success."""
+    sleep_mock = AsyncMock()
+    monkeypatch.setattr(asyncio, "sleep", sleep_mock)
+
+    chunks = [_make_chunk("Hello "), _make_chunk("stream"), _make_chunk(None, finish_reason="stop")]
+    call_count = {"n": 0}
+
+    async def _create(**kwargs):
+        call_count["n"] += 1
+        if call_count["n"] == 1:
+            raise _rate_limit_error()
+        if call_count["n"] == 2:
+            raise _connection_error()
+        return _async_iter(chunks)
+
+    mock_client = _make_openai_client(stream_chunks=chunks)
+    mock_client.chat.completions.create = AsyncMock(side_effect=_create)
+
+    with patch("services.llm_service.AsyncOpenAI", return_value=mock_client):
+        events = [e async for e in client.chat_completion(
+            [{"role": "user", "content": "hi"}], stream=True
+        )]
+
+    assert call_count["n"] == 3
+    assert sleep_mock.await_count == 2
+
+    error_events = [e for e in events if e.type is EventType.ERROR]
+    assert error_events == []
+
+    deltas = [
+        e for e in events
+        if e.type is EventType.TEXT_DELTA and e.text_delta is not None
+    ]
+    assert [d.text_delta.content for d in deltas] == ["Hello ", "stream"]
+
+    completed = [e for e in events if e.type is EventType.MESSAGE_COMPLETED]
+    assert len(completed) == 1
+    assert completed[0].finish_reason == "stop"
 
 
 # --------------------------------------------------------------------------- #
@@ -346,7 +447,7 @@ async def test_chat_completion_forwards_model_and_messages(client):
             [{"role": "user", "content": "hello"}], stream=False
         )]
     assert len(events) == 1
-    assert events[0].type == EventType.MESSAGE_COMPLETED
+    assert events[0].type is EventType.MESSAGE_COMPLETED
 
     assert captured["model"] == client._model
     assert captured["stream"] is False
