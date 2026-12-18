@@ -17,8 +17,8 @@ class LLMClient:
         self.base_url = os.getenv("LLM_BASE_URL")
         self.api_key = os.getenv("LLM_API_KEY")
         self._max_retires = 3
-        # self._model = "deepseek-ai/DeepSeek-V4.1-Flash-1017-fast"
-        self._model = "thinkingmachines/Inkling-2-Small"
+        self._model = "deepseek-ai/DeepSeek-V4.1-Flash-1017-fast"
+        
 
     def get_client(self) -> AsyncOpenAI:
         if self._client is None:

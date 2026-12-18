@@ -5,6 +5,7 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "click>=8.5.1",
     "loguru>=0.8.0",
     "openai>=3.72.0",
     "pytest>=9.2.0",
