@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
+from time import sleep
+
+from loguru import logger
 
 from agent.events import AgentEvent
+from services.context_manager import ContextManager
 from services.llm_service import LLMClient
 from services.response import StreamEventType
 
@@ -11,21 +15,18 @@ class Agent:
 
     def __init__(self):
         self._llm_client = LLMClient()
+        self.context_manger = ContextManager()
 
     async def close(self):
         await self._llm_client.close()
 
-    async def run(self, prompt: str = "") -> AsyncGenerator[AgentEvent, None]:
-        async for event in self._agentic_loop(prompt):
+    async def run(self, user_query: str = "") -> AsyncGenerator[AgentEvent, None]:
+        self.context_manger.add_user_message(user_query)
+        async for event in self._agentic_loop():
             yield event
 
-    async def _agentic_loop(
-        self, message: str = ""
-    ) -> AsyncGenerator[AgentEvent, None]:
-        messages = [
-            {"role": "system", "content": "Act as coding agent"},
-            {"role": "user", "content": message},
-        ]
+    async def _agentic_loop(self) -> AsyncGenerator[AgentEvent, None]:
+        messages = self.context_manger.get_messages()
         response_text = ""
         usages = None
         finish_reason = None
@@ -51,7 +52,9 @@ class Agent:
                 yield AgentEvent.agent_error(err_msg=stream_event.error)
 
         if response_text:
+            self.context_manger.add_assistant_message(response_text or None)
             yield AgentEvent.text_completed(content=response_text)
+            logger.info(self.context_manger.get_messages())
         yield AgentEvent.agent_end(
             res={"response": response_text, "finish_reason": finish_reason},
             usages=usages,

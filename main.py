@@ -21,7 +21,7 @@ class CLI:
 
     async def _process_message(self, prompt: str = ""):
         try:
-            async for res in self._agent.run(prompt=prompt):
+            async for res in self._agent.run(user_query=prompt):
                 if res.type is AgentEventTypes.TEXT_DELTA:
                     self._tui.stream_text(res.data.get("content") or "")
                 elif res.type is AgentEventTypes.AGENT_END:
