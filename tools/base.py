@@ -4,7 +4,9 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
+from httpx2 import put
 from pydantic import BaseModel, ValidationError
+from pydantic.json_schema import model_json_schema
 
 
 class ToolKind(str, Enum):
@@ -22,6 +24,18 @@ class ToolResult:
     output: str
     error: str | None
     metadata: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def has_error(cls, error: str, output: str = ""):
+
+        return ToolResult(success=False, output=output, error=error)
+
+
+@dataclass
+class ToolConfirmation:
+    tool_name: str
+    description: str
+    params: dict[str, Any]
 
 
 @dataclass
@@ -65,3 +79,30 @@ class Tool(ABC):
 
     def is_mutating(self) -> bool:
         return self.kind in {ToolKind.WRITE, ToolKind.NETWORK, ToolKind.SHELL}
+
+    def get_confirmation(self, invocation: ToolInvocation) -> ToolConfirmation:
+
+        if not self.is_mutating():
+            return None
+
+        return ToolConfirmation(
+            tool_name=self.name, description=self.description, params=invocation
+        )
+
+    def to_openai_json(self) -> dict[str, Any]:
+        schema = self.schema
+        if isinstance(schema, type) and issubclass(schema, BaseModel):
+            json_schema = model_json_schema(schema, mode="serialization")
+        elif isinstance(schema, dict):
+            json_schema = schema
+        else:
+            json_schema = {}
+        return {
+            "name": self.name,
+            "description": self.description,
+            "parameters": {
+                "type": "object",
+                "properties": json_schema.get("properties", {}),
+                "required": json_schema.get("required", []),
+            },
+        }
